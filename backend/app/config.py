@@ -16,7 +16,8 @@ CORS_ORIGINS = [
     if origin.strip()
 ]
 LIVE_CLASS_INDEX = int(os.getenv("LIVE_CLASS_INDEX", "1"))
-LIVE_THRESHOLD = float(os.getenv("LIVE_THRESHOLD", "0.80"))
-SPOOF_THRESHOLD = float(os.getenv("SPOOF_THRESHOLD", "0.80"))
+LIVE_THRESHOLD = float(os.getenv("LIVE_THRESHOLD", "0.90"))
+SPOOF_THRESHOLD = float(os.getenv("SPOOF_THRESHOLD", "0.90"))
+TEMPORAL_WINDOW = int(os.getenv("TEMPORAL_WINDOW", "5"))
 MIN_FACE_SIZE = int(os.getenv("MIN_FACE_SIZE", "80"))
 MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_BYTES", str(5 * 1024 * 1024)))

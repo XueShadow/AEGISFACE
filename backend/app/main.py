@@ -7,13 +7,13 @@ from sqlalchemy.orm import Session
 import cv2
 import numpy as np
 
-from .config import CORS_ORIGINS, MODEL_PATH, LIVE_CLASS_INDEX, LIVE_THRESHOLD, SPOOF_THRESHOLD, MAX_IMAGE_BYTES
+from .config import CORS_ORIGINS, MODEL_PATH, LIVE_CLASS_INDEX, LIVE_THRESHOLD, SPOOF_THRESHOLD, TEMPORAL_WINDOW, MAX_IMAGE_BYTES
 from .database import Base, engine, get_db
 from .models import Verification
 from .schemas import VerificationOut
 from .core.detector import FaceDetector
 from .core.liveness import AntiSpoofModel
-from .core.decision import evaluate
+from .core.decision import evaluate, TemporalDecision
 
 Base.metadata.create_all(bind=engine)
 app = FastAPI(title="AegisFace AI", version="0.1.0")
@@ -23,6 +23,7 @@ app.add_middleware(
 )
 detector = FaceDetector()
 pad_model = AntiSpoofModel(MODEL_PATH, LIVE_CLASS_INDEX)
+temporal_decision = TemporalDecision(TEMPORAL_WINDOW)
 
 @app.get("/api/health")
 def health():
@@ -52,15 +53,24 @@ async def verify(frame: UploadFile = File(...), db: Session = Depends(get_db)):
 
     boxes = detector.detect(image)
     if len(boxes) == 0:
+        temporal_decision.reset()
         result, score, quality, reason = "UNCERTAIN", None, 0.0, "No face detected."
         box = None
     elif len(boxes) > 1:
+        temporal_decision.reset()
         result, score, quality, reason = "UNCERTAIN", None, 0.0, "More than one face detected; use a single face."
         box = None
     else:
         box = boxes[0]
         decision = evaluate(image, box, detector, pad_model, LIVE_THRESHOLD, SPOOF_THRESHOLD)
-        result, score, quality, reason = decision.result, decision.live_score, decision.quality, decision.reason
+        if decision.live_score is not None:
+            temporal = temporal_decision.add(
+                decision.live_score, decision.quality, LIVE_THRESHOLD, SPOOF_THRESHOLD
+            )
+            result, score, quality, reason = temporal.result, temporal.live_score, temporal.quality, temporal.reason
+        else:
+            temporal_decision.reset()
+            result, score, quality, reason = decision.result, decision.live_score, decision.quality, decision.reason
 
     row = Verification(result=result, live_score=score, face_quality=quality, reason=reason)
     db.add(row)

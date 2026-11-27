@@ -110,7 +110,7 @@ function App() {
 
       <div className="right-stack">
         <div className="panel result-panel">
-          <div className="panel-head"><div><span className="eyebrow">02 / PAD CLASSIFICATION</span><h2>Verification result</h2></div><span className="tiny-tag">FRAME-LEVEL</span></div>
+          <div className="panel-head"><div><span className="eyebrow">02 / PAD CLASSIFICATION</span><h2>Verification result</h2></div><span className="tiny-tag">TEMPORAL</span></div>
           <div className={`result-orb ${badge(current)}`}><ResultIcon size={34}/></div>
           <div className={`result-word ${badge(current)}`}>{result ? current : "WAITING"}</div>
           <p className="result-desc">{result?.reason || "Start the camera to begin verification."}</p>

@@ -1,4 +1,6 @@
 from dataclasses import dataclass
+from collections import deque
+import statistics
 from .liveness import AntiSpoofModel
 
 @dataclass
@@ -7,6 +9,45 @@ class Decision:
     live_score: float | None
     quality: float
     reason: str
+
+class TemporalDecision:
+    def __init__(self, window=5):
+        self.window = max(3, window)
+        self.scores = deque(maxlen=self.window)
+        self.qualities = deque(maxlen=self.window)
+
+    def reset(self):
+        self.scores.clear()
+        self.qualities.clear()
+
+    def add(self, score: float, quality: float, live_threshold: float, spoof_threshold: float):
+        self.scores.append(score)
+        self.qualities.append(quality)
+        if len(self.scores) < self.window:
+            return Decision(
+                "UNCERTAIN",
+                round(statistics.median(self.scores), 4),
+                round(statistics.median(self.qualities), 3),
+                f"Collecting stable evidence: {len(self.scores)} of {self.window} frames.",
+            )
+
+        median_score = statistics.median(self.scores)
+        median_quality = statistics.median(self.qualities)
+        live_support = sum(value >= live_threshold for value in self.scores)
+        spoof_limit = 1.0 - spoof_threshold
+        spoof_support = sum(value <= spoof_limit for value in self.scores)
+
+        if median_quality < 0.35:
+            return Decision("UNCERTAIN", round(median_score, 4), round(median_quality, 3),
+                            "Median face quality is insufficient.")
+        if median_score >= live_threshold and live_support >= self.window - 1:
+            return Decision("LIVE", round(median_score, 4), round(median_quality, 3),
+                            "Consistent live evidence across recent frames.")
+        if median_score <= spoof_limit and spoof_support >= self.window - 1:
+            return Decision("SPOOF", round(median_score, 4), round(median_quality, 3),
+                            "Consistent presentation-attack evidence across recent frames.")
+        return Decision("UNCERTAIN", round(median_score, 4), round(median_quality, 3),
+                        "Recent frame evidence is conflicting or insufficient.")
 
 def evaluate(image, box, detector, pad_model, live_threshold=0.80, spoof_threshold=0.80):
     x, y, w, h = box
