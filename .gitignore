@@ -1,0 +1,11 @@
+.venv/
+venv/
+node_modules/
+dist/
+__pycache__/
+*.pyc
+*.db
+.env
+backend/weights/*.onnx
+backend/weights/*.pth
+!backend/weights/.gitkeep

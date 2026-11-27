@@ -1,0 +1,11 @@
+# Development convenience only. Start backend and frontend separately first.
+services:
+  backend:
+    build: ./backend
+    ports: ["8000:8000"]
+    environment:
+      PAD_MODEL_PATH: /app/weights/MiniFASNetV2.onnx
+      CORS_ORIGINS: http://localhost:5173
+    volumes:
+      - ./backend/weights:/app/weights
+      - ./backend:/app
