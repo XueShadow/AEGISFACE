@@ -28,6 +28,12 @@ TEMPORAL_WINDOW = int(os.getenv("TEMPORAL_WINDOW", "5"))
 MIN_FACE_SIZE = int(os.getenv("MIN_FACE_SIZE", "80"))
 PASSIVE_WEIGHT = float(os.getenv("PASSIVE_WEIGHT", "0.15"))      # max score reduction from passive risk cues
 MODEL_DISAGREEMENT_LIMIT = float(os.getenv("MODEL_DISAGREEMENT_LIMIT", "0.5"))
+# Platt calibration of the ensemble score: p' = sigmoid(A * logit(p) + B). Identity (1, 0) until you fit
+# it on YOUR data with `python -m scripts.evaluate --fit-calibration`.
+CALIBRATION_A = float(os.getenv("CALIBRATION_A", "1.0"))
+CALIBRATION_B = float(os.getenv("CALIBRATION_B", "0.0"))
+# Run the bundled real/fake reference check at startup and refuse to use a model that fails it.
+PAD_SELFTEST = _bool("PAD_SELFTEST", True)
 MIN_QUALITY = float(os.getenv("MIN_QUALITY", "0.35"))
 
 # --- active challenge -------------------------------------------------------
@@ -36,6 +42,8 @@ CHALLENGE_STEPS = int(os.getenv("CHALLENGE_STEPS", "2"))
 CHALLENGE_TIMEOUT_S = float(os.getenv("CHALLENGE_TIMEOUT_S", "20"))
 SESSION_TTL_S = float(os.getenv("SESSION_TTL_S", "120"))
 MAX_SESSIONS = int(os.getenv("MAX_SESSIONS", "1000"))
+MAX_SESSIONS_PER_IP = int(os.getenv("MAX_SESSIONS_PER_IP", "10"))   # stops one client evicting everyone else's sessions
+SESSION_MAX_AGE_S = float(os.getenv("SESSION_MAX_AGE_S", "600"))    # absolute lifetime; activity cannot extend it
 
 # --- service ----------------------------------------------------------------
 DATABASE_URL = os.getenv("DATABASE_URL", "sqlite:///./aegisface.db")
@@ -48,3 +56,8 @@ MAX_IMAGE_BYTES = int(os.getenv("MAX_IMAGE_BYTES", str(5 * 1024 * 1024)))
 API_KEY = os.getenv("API_KEY", "").strip()                      # empty = auth disabled (dev only)
 RATE_LIMIT_PER_MIN = int(os.getenv("RATE_LIMIT_PER_MIN", "240"))
 RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))         # 0 = keep forever
+
+# Comma-separated IPs/CIDRs of reverse proxies whose X-Forwarded-For / X-Forwarded-Proto are trusted.
+# Empty (default) = ignore those headers entirely, so clients cannot spoof their address.
+TRUSTED_PROXIES = [p.strip() for p in os.getenv("TRUSTED_PROXIES", "").split(",") if p.strip()]
+REQUIRE_HTTPS = _bool("REQUIRE_HTTPS", False)                   # reject plain-HTTP requests (except /api/health)

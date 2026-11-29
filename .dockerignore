@@ -1,0 +1,11 @@
+.git
+.venv
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/*.pyc
+backend/weights/*.onnx
+backend/weights/*.pth
+backend/data
+data/eval

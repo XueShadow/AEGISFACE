@@ -1,15 +1,43 @@
-# Development convenience. Put weights in ./backend/weights first (see models/MODEL_SETUP.md).
+# Local development:   docker compose up --build            -> API on http://localhost:8000
+# HTTPS (public host): DOMAIN=face.example.com API_KEY=$(openssl rand -hex 32) docker compose --profile https up -d --build
+# The TLS profile has not been exercised in CI; review deploy/Caddyfile before exposing it to the internet.
 services:
   backend:
-    build: ./backend
-    ports: ["8000:8000"]
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
     environment:
       PAD_MODELS: MiniFASNetV2.onnx:2.7:1,MiniFASNetV1SE.onnx:4.0:1
       DETECTOR_MODEL_PATH: /app/weights/face_detection_yunet_2023mar.onnx
-      CORS_ORIGINS: http://localhost:5173
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
       DATABASE_URL: sqlite:////data/aegisface.db
+      API_KEY: ${API_KEY:-}
+      REQUIRE_HTTPS: ${REQUIRE_HTTPS:-false}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    ports: ["${BIND:-127.0.0.1}:8000:8000"]      # loopback only by default; use the https profile for a public host
     volumes:
-      - ./backend/weights:/app/weights:ro
       - aegis-data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+  # Optional TLS terminator (automatic Let's Encrypt certificates). Injects the API key server-side, so it is
+  # never shipped in the browser bundle. Enable with: --profile https
+  proxy:
+    image: caddy:2
+    profiles: [https]
+    depends_on: [backend]
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+      API_KEY: ${API_KEY:-}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    restart: unless-stopped
+
 volumes:
   aegis-data:
+  caddy-data:

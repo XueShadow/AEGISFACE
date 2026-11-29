@@ -10,3 +10,12 @@ __pycache__/
 backend/weights/*.onnx
 backend/weights/*.pth
 !backend/weights/.gitkeep
+# local data / secrets / editor
+backend/weights/*.part
+backend/data/
+data/eval/
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/

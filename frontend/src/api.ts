@@ -1,5 +1,6 @@
 import type { Health, HistoryItem, SessionInfo, Stats, VerifyResponse } from "./types";
 const API = import.meta.env.VITE_API_URL || "http://localhost:8000";
+// WARNING: anything in VITE_* is compiled into the public bundle - treat this key as visible to every visitor.
 const KEY = import.meta.env.VITE_API_KEY as string | undefined;
 const headers = (): HeadersInit => (KEY ? { "X-API-Key": KEY } : {});
 

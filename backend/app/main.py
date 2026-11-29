@@ -3,9 +3,10 @@ from datetime import datetime, timedelta, timezone
 
 import cv2
 import numpy as np
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session as DBSession
 
@@ -13,23 +14,43 @@ from . import config as C
 from .core.detector import FaceDetector
 from .core.liveness import PADEnsemble
 from .core.pipeline import UnknownSession, VerificationPipeline
+from .core.selftest import run_selftest
 from .core.session import SessionStore
 from .database import Base, SessionLocal, engine, ensure_columns, get_db
 from .models import Verification
 from .schemas import VerificationOut
-from .security import admin_guard, guard, key_ok, limiter
+from .security import admin_guard, client_ip, guard, is_secure, key_ok, limiter
 
 Base.metadata.create_all(bind=engine)
 ensure_columns()
 
-app = FastAPI(title="AegisFace AI", version="0.2.0")
+app = FastAPI(title="AegisFace AI", version="0.2.1")
 app.add_middleware(CORSMiddleware, allow_origins=C.CORS_ORIGINS, allow_credentials=False,
                    allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
 
+
+@app.middleware("http")
+async def harden(request: Request, call_next):
+    """Optional HTTPS enforcement plus conservative response headers (biometric results must not be cached)."""
+    if C.REQUIRE_HTTPS and request.url.path != "/api/health" and not is_secure(request):
+        return JSONResponse({"detail": "HTTPS is required."}, status_code=403)
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("Cache-Control", "no-store")
+    if C.REQUIRE_HTTPS:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return resp
+
 detector = FaceDetector(C.DETECTOR_MODEL_PATH, C.DETECTOR_SCORE_THRESHOLD)
-ensemble = PADEnsemble.from_config(C.WEIGHTS_DIR, C.PAD_MODELS, C.MODEL_PATH, C.LIVE_CLASS_INDEX)
+ensemble = PADEnsemble.from_config(C.WEIGHTS_DIR, C.PAD_MODELS, C.MODEL_PATH, C.LIVE_CLASS_INDEX,
+                                   C.CALIBRATION_A, C.CALIBRATION_B)
+selftest = run_selftest(ensemble, detector) if C.PAD_SELFTEST and ensemble.ready else None
+if selftest is not None and selftest.status == "failed":      # fail closed: never serve scores from a model that mislabels the references
+    ensemble.disable("Model self-test failed: " + selftest.detail)
 store = SessionStore(C.SESSION_TTL_S, C.MAX_SESSIONS, C.TEMPORAL_WINDOW, C.REQUIRE_CHALLENGE,
-                     C.CHALLENGE_STEPS, C.CHALLENGE_TIMEOUT_S)
+                     C.CHALLENGE_STEPS, C.CHALLENGE_TIMEOUT_S, C.MAX_SESSIONS_PER_IP, C.SESSION_MAX_AGE_S)
 pipeline = VerificationPipeline(detector, ensemble, store)
 
 
@@ -75,6 +96,10 @@ def health():
         "landmarks": detector.has_landmarks,
         "pad_model": "ready" if ensemble.ready else "missing", "pad_models": ensemble.status(),
         "model_error": ensemble.load_error,
+        "model_selftest": ({"status": selftest.status, "detail": selftest.detail, "members": selftest.members}
+                           if selftest else {"status": "disabled" if not C.PAD_SELFTEST else "skipped"}),
+        "calibrated": (C.CALIBRATION_A, C.CALIBRATION_B) != (1.0, 0.0),
+        "https_required": C.REQUIRE_HTTPS,
         "challenge_required": C.REQUIRE_CHALLENGE, "auth_enabled": bool(C.API_KEY),
         "decision_thresholds": {"live": C.LIVE_THRESHOLD, "spoof": 1.0 - C.SPOOF_THRESHOLD},
         "active_sessions": len(store),
@@ -82,8 +107,8 @@ def health():
 
 
 @app.post("/api/session", dependencies=[Depends(guard)])
-def create_session():
-    s = store.create()
+def create_session(request: Request):
+    s = store.create(owner=client_ip(request))
     return {"session_id": s.id, "challenge": s.challenge.public() if s.challenge else None,
             "ttl_s": C.SESSION_TTL_S}
 
@@ -112,15 +137,25 @@ async def verify(frame: UploadFile = File(...), session_id: str | None = Form(No
 
 @app.websocket("/ws/verify")
 async def ws_verify(ws: WebSocket, session_id: str | None = None):
-    """Binary JPEG frames in, JSON results out. Auth via X-API-Key header when API_KEY is set."""
+    """Binary JPEG frames in, JSON results out. Auth via X-API-Key header when API_KEY is set
+    (browsers cannot set headers on WebSockets; use the REST endpoints or a header-injecting proxy there)."""
     if not key_ok(ws.headers.get("x-api-key")):
         await ws.close(code=4401)
         return
+    if C.REQUIRE_HTTPS and not is_secure(ws):
+        await ws.close(code=4403)
+        return
     await ws.accept()
-    ip = ws.client.host if ws.client else "ws"
+    ip = client_ip(ws)
     try:
         while True:
-            raw = await ws.receive_bytes()
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+            raw = msg.get("bytes")
+            if raw is None:
+                await ws.send_json({"error": "binary_frames_only"})
+                continue
             if not limiter.allow(ip):
                 await ws.send_json({"error": "rate_limited"})
                 continue

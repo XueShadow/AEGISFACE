@@ -1,0 +1,17 @@
+# TLS termination + API-key injection for AegisFace. Used by `docker compose --profile https`.
+# Set on the backend:  REQUIRE_HTTPS=true  TRUSTED_PROXIES=172.16.0.0/12   (Docker's default bridge ranges)
+{$DOMAIN} {
+	encode zstd gzip
+	request_body {
+		max_size 6MB
+	}
+	# Injecting X-API-Key keeps the secret out of the browser bundle, but it does NOT identify end users: anyone who
+	# can reach this proxy is let through. For a real gate, uncomment basic auth (hash: `caddy hash-password`)
+	# or put an SSO/OAuth proxy in front of this one.
+	# basicauth {
+	#	{$BASIC_USER} {$BASIC_HASH}
+	# }
+	reverse_proxy backend:8000 {
+		header_up X-API-Key {$API_KEY}
+	}
+}

@@ -2,7 +2,7 @@
 
 Web-based face presentation-attack detection (liveness): React + TypeScript, FastAPI, OpenCV, ONNX Runtime, SQLite.
 
-> Development baseline. Not certified for access control, payments or identity proofing. Pretrained weights are **not** bundled; without them every result is `UNCERTAIN`. See `docs/SECURITY.md`.
+> Development baseline. Not certified for access control, payments or identity proofing. Pretrained weights are **not** committed; without them (or if they fail the self-test) every result is `UNCERTAIN`. See `docs/SECURITY.md`.
 
 ## What's new in v0.2
 | Area | v0.1 | v0.2 |
@@ -22,20 +22,53 @@ Web-based face presentation-attack detection (liveness): React + TypeScript, Fas
 
 `LIVE` is returned only when the temporal vote is LIVE **and** the challenge has passed (`REQUIRE_CHALLENGE=true`). `SPOOF` from the PAD vote is never overridden by a passed challenge.
 
-## Setup (PowerShell)
+## Quick start
+
+**Docker** (builds with the YuNet detector and the MiniFASNet weights, each verified against a pinned SHA-256):
 ```
+docker compose up --build            # API on http://127.0.0.1:8000  (docs at /docs)
+```
+
+**From source - Linux / macOS**
+```bash
+cd backend
+python3.11 -m venv ../.venv && source ../.venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+python scripts/download_models.py --pad     # YuNet (MIT) + MiniFASNet PAD weights (Apache-2.0), hash-verified
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+**From source - Windows (PowerShell)**
+```powershell
 cd backend
 py -3.11 -m venv ..\.venv ; ..\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
-python scripts\download_models.py          # YuNet detector
-# put MiniFASNetV2.onnx (+ MiniFASNetV1SE.onnx) in backend\weights\  (models\MODEL_SETUP.md)
+python scripts\download_models.py --pad
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
-```
-cd frontend ; npm install ; npm run dev      # http://localhost:5173
-```
-Upgrading from v0.1: the SQLite table is migrated automatically (new columns added).
+
+**Frontend** (any OS): `cd frontend && npm ci && npm run dev` -> http://localhost:5173
+
+Then open `GET /api/health` and confirm `pad_model: "ready"` and `model_selftest.status: "passed"`.
+`--pad` is opt-in so you make the licence decision yourself (see `models/MODEL_SETUP.md`). Upgrading from v0.1: the SQLite table is migrated automatically.
+
+## Safety rails (fail closed)
+| Risk | What happens |
+|---|---|
+| Wrong/swapped PAD file, wrong live-class index | Input/output shape and class index are validated on load, and a **startup self-test** runs each model on a bundled real and a bundled spoof image. Any failure disables scoring: every verdict is `UNCERTAIN` and `/api/health` says why. |
+| Tampered or truncated model download | `download_models.py` checks pinned SHA-256 hashes and deletes mismatches (including Git-LFS pointer files). |
+| Uncalibrated scores | Platt scaling is built in (`CALIBRATION_A/B`, identity by default). Fit it on your own data with `scripts.evaluate --fit-calibration`. |
+| Rate-limit evasion / table flooding | Per-client token bucket; IPv6 clients share a /64 bucket; flooding with new keys cannot reset a throttled client. `X-Forwarded-For` is ignored unless `TRUSTED_PROXIES` is set. |
+| Session exhaustion / immortal sessions | Per-IP session quota (a client only evicts its own sessions) and an absolute `SESSION_MAX_AGE_S`. |
+| Plain HTTP | `REQUIRE_HTTPS=true` rejects HTTP (health probe excepted) and sends HSTS. Responses are `Cache-Control: no-store`. |
+| Vulnerable dependencies | Pinned, `pip-audit` / `npm audit` clean, and re-checked in CI. |
+
+## Deploying beyond localhost
+- Terminate TLS (`docker compose --profile https up`, see `deploy/Caddyfile`), set `REQUIRE_HTTPS=true` and `TRUSTED_PROXIES`.
+- **`VITE_API_KEY` is not a secret**: anything compiled into the browser bundle is readable by every visitor. Keep `API_KEY` on the server/proxy side and put a real user gate (basic auth, SSO) in front if the API is reachable from the internet. The Caddy example injects the key server-side but does not by itself identify users.
+- Run a single worker (sessions and rate limits are in-memory) or move both to Redis.
 
 ## API
 - `POST /api/session` -> `{session_id, challenge}`
@@ -43,18 +76,19 @@ Upgrading from v0.1: the SQLite table is migrated automatically (new columns add
 - `POST /api/session/{id}/restart` - new challenge
 - `WS /ws/verify?session_id=...` - binary JPEG in, JSON out (same payload)
 - `GET /api/health`, `/api/stats`, `/api/history`; `DELETE /api/history` (needs `API_KEY`)
-- Set `API_KEY` to require `X-API-Key` (frontend: `VITE_API_KEY`).
+- Set `API_KEY` to require `X-API-Key`. The WebSocket takes the same header (browsers cannot set it; use REST or a header-injecting proxy).
 
 ## Evaluate on your own data
 ```
 python -m scripts.evaluate --live data/eval/live --spoof data/eval/spoof --max-apcer 0.01
+python -m scripts.evaluate --live data/eval/live --spoof data/eval/spoof --fit-calibration   # prints CALIBRATION_A/B
 ```
-Reports APCER/BPCER/ACER at your threshold, the EER, and the threshold meeting an APCER target. Calibrate before trusting any score.
+Reports APCER/BPCER/ACER at your threshold, the EER, and the threshold meeting an APCER target. Fit calibration on one split and report error rates on a held-out split; a calibrated score assumes a 50/50 live/attack prior.
 
 ## Tests
 ```
-cd backend ; $env:PYTHONPATH="." ; pytest -q      # 33 tests, no weights needed
-cd ..\frontend ; npm run build
+cd backend && pip install -r requirements-dev.txt && PYTHONPATH=. pytest -q    # PowerShell: $env:PYTHONPATH="."
+cd ../frontend && npm run build
 ```
 
 ## Known limits
