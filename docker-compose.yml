@@ -1,0 +1,15 @@
+# Development convenience. Put weights in ./backend/weights first (see models/MODEL_SETUP.md).
+services:
+  backend:
+    build: ./backend
+    ports: ["8000:8000"]
+    environment:
+      PAD_MODELS: MiniFASNetV2.onnx:2.7:1,MiniFASNetV1SE.onnx:4.0:1
+      DETECTOR_MODEL_PATH: /app/weights/face_detection_yunet_2023mar.onnx
+      CORS_ORIGINS: http://localhost:5173
+      DATABASE_URL: sqlite:////data/aegisface.db
+    volumes:
+      - ./backend/weights:/app/weights:ro
+      - aegis-data:/data
+volumes:
+  aegis-data:
