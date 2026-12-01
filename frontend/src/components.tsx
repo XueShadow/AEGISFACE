@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, CheckCircle2, Circle, RotateCcw, Timer } from "lucide-react";
-import type { Challenge, Result, Signals, VerifyResponse } from "./types";
+import type { Result, Signals, VerifyResponse } from "./types";
 
 const tone = (r: Result) => (r === "LIVE" ? "#3dd6a0" : r === "SPOOF" ? "#ff6b7a" : "#f5b94d");
 const pct = (v: number) => `${Math.round(v * 100)}%`;
@@ -36,32 +35,6 @@ export function FaceOverlay({ video, data }: { video: HTMLVideoElement | null; d
     data.landmarks?.forEach(([lx, ly]) => { const [qx, qy] = P(lx, ly); g.beginPath(); g.arc(qx, qy, 3, 0, 7); g.fill(); });
   }, [video, data]);
   return <canvas ref={ref} className="face-overlay" />;
-}
-
-const ICON: Record<string, JSX.Element> = {
-  TURN_LEFT: <ArrowLeft size={22} />, TURN_RIGHT: <ArrowRight size={22} />,
-  LOOK_UP: <ArrowUp size={22} />, LOOK_DOWN: <ArrowDown size={22} />,
-};
-
-export function ChallengePanel({ ch, onRestart }: { ch: Challenge | null; onRestart: () => void }) {
-  if (!ch || ch.status === "none") {
-    return <div className="panel"><div className="panel-head"><div><span className="eyebrow">ACTIVE CHALLENGE</span><h2>Randomised prompt</h2></div></div>
-      <p className="muted-p">Challenge is disabled on this server (REQUIRE_CHALLENGE=false).</p></div>;
-  }
-  const done = ch.status === "passed", expired = ch.status === "expired";
-  return <div className="panel challenge">
-    <div className="panel-head"><div><span className="eyebrow">ACTIVE CHALLENGE</span><h2>Randomised prompt</h2></div>
-      <button className="icon-button" onClick={onRestart} title="New challenge"><RotateCcw size={16} /></button></div>
-    <div className={`prompt ${done ? "ok" : expired ? "bad" : ""}`}>
-      {done ? <><CheckCircle2 size={22} /><b>Challenge passed</b></>
-        : expired ? <b>Challenge expired - press restart</b>
-        : <>{ch.current && ICON[ch.current]}<b>{ch.instruction}</b></>}
-    </div>
-    <div className="steps">{ch.steps.map((s, i) => <span key={i} className={i < ch.index || done ? "done" : i === ch.index ? "now" : ""}>
-      {i < ch.index || done ? <CheckCircle2 size={14} /> : <Circle size={14} />} Step {i + 1}</span>)}</div>
-    {ch.status === "in_progress" && <div className="timer"><Timer size={13} /> {ch.remaining_s.toFixed(0)}s left
-      {!ch.neutral_ok && <em> - face the camera first</em>}</div>}
-  </div>;
 }
 
 function Bar({ label, value, warn }: { label: string; value: number; warn?: boolean }) {

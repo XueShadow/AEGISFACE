@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Activity, Camera, ShieldCheck, ShieldAlert, ShieldQuestion, ScanFace, RefreshCw, Power, CircleDot, Clock3, Cpu, LockKeyhole } from "lucide-react";
-import { createSession, getHealth, getHistory, getStats, restartSession, verifyFrame } from "./api";
-import { ChallengePanel, FaceOverlay, SignalsPanel, Sparkline } from "./components";
-import type { Challenge, Health, HistoryItem, Result, Stats, VerifyResponse } from "./types";
+import { createSession, getHealth, getHistory, getStats, verifyFrame } from "./api";
+import { FaceOverlay, SignalsPanel, Sparkline } from "./components";
+import type { Health, HistoryItem, Result, Stats, VerifyResponse } from "./types";
 
 const badge = (result: Result) => result === "LIVE" ? "green" : result === "SPOOF" ? "red" : "amber";
 function App() {
@@ -11,7 +11,6 @@ function App() {
   const timerRef = useRef<number | null>(null);
   const busyRef = useRef(false);
   const sessionRef = useRef<string | null>(null);
-  const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("Camera stopped");
   const [result, setResult] = useState<VerifyResponse | null>(null);
@@ -52,14 +51,14 @@ function App() {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", 0.82));
       if (!blob) return;
-      if (!sessionRef.current) { const sess = await createSession(); sessionRef.current = sess.session_id; setChallenge(sess.challenge); }
+      if (!sessionRef.current) { const sess = await createSession(); sessionRef.current = sess.session_id; }
       let response: VerifyResponse;
       try { response = await verifyFrame(blob, sessionRef.current); }
       catch (e) {
         if (e instanceof Error && e.message === "SESSION_GONE") { sessionRef.current = null; return; }
         throw e;
       }
-      setResult(response); setStatus(response.reason); setChallenge(response.challenge); setError("");
+      setResult(response); setStatus(response.reason); setError("");
       const [s, rows] = await Promise.all([getStats(), getHistory()]);
       setStats(s); setHistory(rows);
     } catch (e) {
@@ -67,15 +66,8 @@ function App() {
     } finally { busyRef.current = false; }
   }, []);
 
-  const restart = useCallback(async () => {
-    try {
-      if (sessionRef.current) { const r = await restartSession(sessionRef.current); setChallenge(r.challenge); }
-    } catch { sessionRef.current = null; }
-    setResult(null);
-  }, []);
-
   const startCamera = async () => {
-    setError(""); setResult(null); sessionRef.current = null; setChallenge(null);
+    setError(""); setResult(null); sessionRef.current = null;
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: false, video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }
@@ -127,7 +119,7 @@ function App() {
 
       <div className="right-stack">
         <div className="panel result-panel">
-          <div className="panel-head"><div><span className="eyebrow">02 / PAD CLASSIFICATION</span><h2>Verification result</h2></div><span className="tiny-tag">TEMPORAL + CHALLENGE</span></div>
+          <div className="panel-head"><div><span className="eyebrow">02 / PAD CLASSIFICATION</span><h2>Verification result</h2></div><span className="tiny-tag">TEMPORAL + PAD</span></div>
           <div className={`result-orb ${badge(current)}`}><ResultIcon size={34}/></div>
           <div className={`result-word ${badge(current)}`}>{result ? current : "WAITING"}</div>
           <p className="result-desc">{result?.reason || "Start the camera to begin verification."}</p>
@@ -139,14 +131,12 @@ function App() {
           <div className="panel-head"><div><span className="eyebrow">03 / ENGINE STATUS</span><h2>AI components</h2></div><Cpu size={18} className="subtle-icon"/></div>
           <div className="component-row"><span>Face detector ({health?.detector_backend || "-"})</span><b className={health?.landmarks ? "good" : "bad"}>{health?.landmarks ? "LANDMARKS" : "NO LANDMARKS"}</b></div>
           {Object.entries(health?.pad_models || {}).map(([n, st]) => <div className="component-row" key={n}><span>{n}</span><b className={st === "ready" ? "good" : "bad"}>{st === "ready" ? "READY" : "MISSING"}</b></div>)}
-          <div className="component-row"><span>Challenge policy</span><b className={health?.challenge_required ? "good" : "bad"}>{health?.challenge_required ? "REQUIRED" : "OFF"}</b></div>
           <div className="component-row"><span>Event database</span><b className="good">READY</b></div>
         </div>
       </div>
     </section>
 
     <section className="side-by-side">
-      <ChallengePanel ch={challenge} onRestart={restart}/>
       <SignalsPanel s={result?.signals || null}/>
       <div className="panel">
         <div className="panel-head"><div><span className="eyebrow">SCORE TRACE</span><h2>Fused live score</h2></div><span className="tiny-tag">{result ? `${result.latency_ms} ms` : "-"}</span></div>
@@ -164,8 +154,8 @@ function App() {
 
     <section className="panel history-panel">
       <div className="panel-head"><div><span className="eyebrow">04 / AUDIT TRAIL</span><h2>Recent verification attempts</h2></div><button className="text-button" onClick={refresh}><RefreshCw size={14}/> Refresh</button></div>
-      <div className="table-wrap"><table><thead><tr><th>REFERENCE</th><th>RESULT</th><th>LIVE SCORE</th><th>IMAGE QUALITY</th><th>CHALLENGE</th><th>LATENCY</th><th>TIME</th></tr></thead>
-        <tbody>{history.length === 0 ? <tr><td colSpan={7} className="empty">No verification records yet.</td></tr> : history.map(row => <tr key={row.id}><td className="ref">AF-{String(row.id).padStart(6,"0")}</td><td><span className={`table-badge ${badge(row.result)}`}>{row.result}</span></td><td>{row.live_score == null ? "—" : `${(row.live_score*100).toFixed(1)}%`}</td><td>{(row.face_quality*100).toFixed(0)}%</td><td>{row.challenge_status || "—"}</td><td>{row.latency_ms == null ? "—" : `${Math.round(row.latency_ms)} ms`}</td><td><Clock3 size={13}/> {new Date(row.created_at).toLocaleString()}</td></tr>)}</tbody>
+      <div className="table-wrap"><table><thead><tr><th>REFERENCE</th><th>RESULT</th><th>LIVE SCORE</th><th>IMAGE QUALITY</th><th>LATENCY</th><th>TIME</th></tr></thead>
+        <tbody>{history.length === 0 ? <tr><td colSpan={6} className="empty">No verification records yet.</td></tr> : history.map(row => <tr key={row.id}><td className="ref">AF-{String(row.id).padStart(6,"0")}</td><td><span className={`table-badge ${badge(row.result)}`}>{row.result}</span></td><td>{row.live_score == null ? "—" : `${(row.live_score*100).toFixed(1)}%`}</td><td>{(row.face_quality*100).toFixed(0)}%</td><td>{row.latency_ms == null ? "—" : `${Math.round(row.latency_ms)} ms`}</td><td><Clock3 size={13}/> {new Date(row.created_at).toLocaleString()}</td></tr>)}</tbody>
       </table></div>
     </section>
     <footer><span><LockKeyhole size={13}/> LOCAL PROCESSING • NO VIDEO STORAGE</span><span>AEGISFACE AI / DEVELOPMENT BUILD 0.2.0</span></footer>

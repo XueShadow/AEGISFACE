@@ -12,7 +12,7 @@ Web-based face presentation-attack detection (liveness): React + TypeScript, Fas
 | PAD | one model, clipped crop | model **ensemble**, Silent-Face crop, disagreement guard |
 | Replay cues | none | moire (FFT) + glare, can only lower the score |
 | Temporal | one global window (shared by all clients) | **per-session** window, subject-swap reset |
-| Active liveness | none | randomised head-pose challenge (turn L/R, tilt up/down) |
+| Active liveness | none | optional randomised head-pose challenge (off by default) |
 | API | `/api/verify` | + `/api/session`, restart, `/ws/verify`, API key, rate limit, retention |
 | Evaluation | none | APCER / BPCER / ACER / EER script |
 | UI | video + result | face overlay, challenge panel, evidence bars, score trace |
@@ -20,7 +20,7 @@ Web-based face presentation-attack detection (liveness): React + TypeScript, Fas
 ## Pipeline
 `frame -> detect -> track -> challenge -> quality gate -> PAD ensemble + passive cues -> temporal vote -> policy`
 
-`LIVE` is returned only when the temporal vote is LIVE **and** the challenge has passed (`REQUIRE_CHALLENGE=true`). `SPOOF` from the PAD vote is never overridden by a passed challenge.
+The built-in web app verifies using the PAD ensemble and temporal vote without a head-movement challenge. The backend challenge is retained for custom API clients only; enable it with `REQUIRE_CHALLENGE=true` only when the client can handle its prompts. `SPOOF` from the PAD vote is never overridden by a passed challenge.
 
 ## Quick start
 
@@ -71,9 +71,9 @@ Then open `GET /api/health` and confirm `pad_model: "ready"` and `model_selftest
 - Run a single worker (sessions and rate limits are in-memory) or move both to Redis.
 
 ## API
-- `POST /api/session` -> `{session_id, challenge}`
+- `POST /api/session` -> `{session_id, challenge}` (`challenge` is null unless `REQUIRE_CHALLENGE=true`)
 - `POST /api/verify` multipart `frame` (+ `session_id`) -> result, `face_box`, `landmarks`, `signals`, `challenge`, `trace`, `latency_ms`. Without a session it is single-frame and cannot return LIVE while a challenge is required.
-- `POST /api/session/{id}/restart` - new challenge
+- `POST /api/session/{id}/restart` - restart the optional challenge
 - `WS /ws/verify?session_id=...` - binary JPEG in, JSON out (same payload)
 - `GET /api/health`, `/api/stats`, `/api/history`; `DELETE /api/history` (needs `API_KEY`)
 - Set `API_KEY` to require `X-API-Key`. The WebSocket takes the same header (browsers cannot set it; use REST or a header-injecting proxy).

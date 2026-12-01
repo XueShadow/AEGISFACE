@@ -3,8 +3,7 @@
 AegisFace AI is still a development baseline, not a certified biometric security product. A webcam PAD score alone must not unlock doors, approve payments, or establish legal identity.
 
 ## What v0.2 adds
-- Per-session state (temporal vote + challenge). v0.1 shared one global state across all clients.
-- Randomised head-pose challenge from `secrets`, with neutral-pose-first, hold frames, deadline, and restart on face swap / multiple faces.
+- Per-session temporal votes. The optional randomized head-pose challenge is disabled by default; API integrations can enable it with `REQUIRE_CHALLENGE=true`.
 - Ensemble PAD with disagreement guard; heuristic replay cues (moire, glare) that can only lower a score.
 - Optional `API_KEY` (`X-API-Key`), per-IP rate limit, in-process. `DELETE /api/history` is disabled unless `API_KEY` is set.
 - Metadata-only audit rows (result, scores, latency, challenge status). Retention purge (`RETENTION_DAYS`).
@@ -19,11 +18,11 @@ AegisFace AI is still a development baseline, not a certified biometric security
 - Platt calibration tooling (`CALIBRATION_A/B`, `scripts.evaluate --fit-calibration`).
 
 ## Known limits
-- Head-pose prompts can be replayed or synthesised (deepfake/injection attacks). They raise the bar; they do not prove liveness. Combine with a temporal/video PAD model and device-attestation for high assurance.
+- When enabled, head-pose prompts can be replayed or synthesised (deepfake/injection attacks). They raise the bar; they do not prove liveness. Combine with a temporal/video PAD model and device-attestation for high assurance.
 - Blink/smile challenges need a dense landmark model; YuNet gives 5 points only.
 - Passive cues are uncalibrated heuristics.
 - Rate limiter and sessions are in-memory: use one worker, or move both to Redis.
-- A challenge is checked once per session. Someone who completes it and then swaps in an attack at the same position is stopped only by the PAD ensemble, not the challenge; re-verify at the point of any high-value action.
+- When enabled, a challenge is checked once per session. Someone who completes it and then swaps in an attack at the same position is stopped only by the PAD ensemble, not the challenge; re-verify at the point of any high-value action.
 - The browser has no secret: `VITE_API_KEY` is public. Gate internet-facing deployments with real user authentication.
 - The self-test is a two-image sanity check, not an accuracy measurement. Run `scripts.evaluate` on your own cameras and attack types.
 - Frames are processed in memory and never written to disk. Do not store crops or video without consent and a retention policy.

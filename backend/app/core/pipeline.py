@@ -90,7 +90,8 @@ class VerificationPipeline:
         if session:
             if session.last_box is not None and not same_subject(session.last_box, box):
                 self._restart(session)
-                note = " Subject changed - challenge restarted."
+                note = (" Subject changed - challenge restarted." if self.require_challenge
+                        else " Subject changed - evidence window reset.")
             session.last_box = box
 
         pose = estimate_pose(face.landmarks)

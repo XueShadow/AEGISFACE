@@ -37,7 +37,7 @@ PAD_SELFTEST = _bool("PAD_SELFTEST", True)
 MIN_QUALITY = float(os.getenv("MIN_QUALITY", "0.35"))
 
 # --- active challenge -------------------------------------------------------
-REQUIRE_CHALLENGE = _bool("REQUIRE_CHALLENGE", True)
+REQUIRE_CHALLENGE = _bool("REQUIRE_CHALLENGE", False)
 CHALLENGE_STEPS = int(os.getenv("CHALLENGE_STEPS", "2"))
 CHALLENGE_TIMEOUT_S = float(os.getenv("CHALLENGE_TIMEOUT_S", "20"))
 SESSION_TTL_S = float(os.getenv("SESSION_TTL_S", "120"))

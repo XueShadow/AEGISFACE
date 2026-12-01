@@ -18,11 +18,6 @@ export async function createSession(): Promise<SessionInfo> {
   if (!r.ok) throw new Error("Could not create a verification session");
   return r.json();
 }
-export async function restartSession(id: string): Promise<SessionInfo> {
-  const r = await fetch(`${API}/api/session/${id}/restart`, { method: "POST", headers: headers() });
-  if (!r.ok) throw new Error("SESSION_GONE");
-  return r.json();
-}
 export async function verifyFrame(blob: Blob, sessionId: string): Promise<VerifyResponse> {
   const form = new FormData();
   form.append("frame", blob, "camera-frame.jpg");
